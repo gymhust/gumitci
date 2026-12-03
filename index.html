@@ -1022,6 +1022,20 @@ function authErr(e){
   return "Něco se nepovedlo. Zkus to znovu.";
 }
 
+/* ---------- výchozí nabídka (Sladký a Kyselý mix jsou vždy dostupné) ---------- */
+const DEFAULT_PRODUCTS = [
+  {
+    id:"sladky-mix", name:"Sladký mix", price:17.90, stock:12,
+    desc:"Výběr sladkých bonbónů a měkkých želé kousků na velkou přestávku.",
+    _local:true
+  },
+  {
+    id:"kysely-mix", name:"Kyselý mix", price:17.90, stock:12,
+    desc:"Kyselé dražé, želé a šumíky, co zaručeně udělají grimasu.",
+    _local:true
+  }
+];
+
 /* ---------- stav ---------- */
 let auth = null, db = null;
 const state = {
@@ -1030,6 +1044,7 @@ const state = {
 };
 let unsubs = [];
 const isAdmin = () => ["owner","developer"].includes(state.me && state.me.role);
+const getVisibleProducts = () => state.products.length ? state.products : DEFAULT_PRODUCTS;
 const FV = () => firebase.firestore.FieldValue;
 const orderSummary = o => (o.items||[]).map(i => i.name + " ×" + i.qty).join(", ");
 
@@ -1078,6 +1093,7 @@ async function onAuth(user){
   Sheet.close();
   show("app");
   renderChrome();
+  renderProducts();
   startListeners();
   await seedProducts();
 }
@@ -1089,7 +1105,7 @@ function startListeners(){
   unsubs.push(db.collection("products").onSnapshot(s => {
     state.products = s.docs.map(x => ({ id:x.id, ...x.data() }));
     renderProducts();
-  }, () => {}));
+  }, () => { renderProducts(); }));
   unsubs.push(db.collection("orders").where("uid","==",state.me.uid).onSnapshot(s => {
     state.myOrders = s.docs.map(x => ({ id:x.id, ...x.data() }));
     renderMyOrders();
@@ -1163,38 +1179,35 @@ function showView(id){
 /* ---------- render: produkty ---------- */
 function renderProducts(){
   const wrap = qs("#productList");
-  if(!state.products.length){
-    wrap.innerHTML = '<div class="empty">'+productSVG({id:"sladky-mix"})+'<br>Zatím nic v nabídce.</div>';
-  } else {
-    const sorted = [...state.products].sort((a,b) => {
-      const rank = p => productKind(p)==="sweet" ? 0 : (productKind(p)==="sour" ? 1 : 2);
-      return rank(a) - rank(b);
-    });
-    wrap.innerHTML = sorted.map(p => {
-      const kind = productKind(p);
-      const out = (p.stock || 0) <= 0;
-      const low = !out && p.stock <= 3;
-      const flavorLabel = kind === "sweet" ? "Sladká varianta" : (kind === "sour" ? "Kyselá varianta" : "Speciální nabídka");
-      return '<article class="product is-'+kind+(out?" is-out":"")+'">'
-        + '<div class="p-head">'
-        +   '<div class="p-vis">'+productSVG(p)+'</div>'
-        +   '<div class="p-info">'
-        +     '<div class="p-kicker-row"><span class="p-flavor">'+flavorLabel+'</span></div>'
-        +     '<h3>'+esc(p.name)+'</h3>'
-        +     '<p class="p-desc">'+esc(p.desc||"")+'</p>'
-        +     '<span class="p-stock '+(out?"out":(low?"low":""))+'">'+(out?"Vyprodáno":"Skladem "+p.stock+" ks")+'</span>'
-        +   '</div>'
-        + '</div>'
-        + '<div class="p-foot">'
-        +   '<strong class="p-price">'+czk(p.price)+' <span>/ balíček</span></strong>'
-        +   '<div class="p-foot-acts">'
-        +     (isAdmin() ? '<button class="p-edit" data-act="edit" data-id="'+esc(p.id)+'" aria-label="Upravit" title="Upravit">'+I.pencil+'</button>' : "")
-        +     '<button class="btn btn-primary btn-order" data-act="order" data-id="'+esc(p.id)+'" '+(out?"disabled":"")+'>'+(out?"Vyprodáno":"Objednat")+'</button>'
-        +   '</div>'
-        + '</div>'
-        + '</article>';
-    }).join("");
-  }
+  const list = getVisibleProducts();
+  const sorted = [...list].sort((a,b) => {
+    const rank = p => productKind(p)==="sweet" ? 0 : (productKind(p)==="sour" ? 1 : 2);
+    return rank(a) - rank(b);
+  });
+  wrap.innerHTML = sorted.map(p => {
+    const kind = productKind(p);
+    const out = (p.stock || 0) <= 0;
+    const low = !out && p.stock <= 3;
+    const flavorLabel = kind === "sweet" ? "Sladká varianta" : (kind === "sour" ? "Kyselá varianta" : "Speciální nabídka");
+    return '<article class="product is-'+kind+(out?" is-out":"")+'">'
+      + '<div class="p-head">'
+      +   '<div class="p-vis">'+productSVG(p)+'</div>'
+      +   '<div class="p-info">'
+      +     '<div class="p-kicker-row"><span class="p-flavor">'+flavorLabel+'</span></div>'
+      +     '<h3>'+esc(p.name)+'</h3>'
+      +     '<p class="p-desc">'+esc(p.desc||"")+'</p>'
+      +     '<span class="p-stock '+(out?"out":(low?"low":""))+'">'+(out?"Vyprodáno":"Skladem "+p.stock+" ks")+'</span>'
+      +   '</div>'
+      + '</div>'
+      + '<div class="p-foot">'
+      +   '<strong class="p-price">'+czk(p.price)+' <span>/ balíček</span></strong>'
+      +   '<div class="p-foot-acts">'
+      +     (isAdmin() ? '<button class="p-edit" data-act="edit" data-id="'+esc(p.id)+'" aria-label="Upravit" title="Upravit">'+I.pencil+'</button>' : "")
+      +     '<button class="btn btn-primary btn-order" data-act="order" data-id="'+esc(p.id)+'" '+(out?"disabled":"")+'>'+(out?"Vyprodáno":"Objednat")+'</button>'
+      +   '</div>'
+      + '</div>'
+      + '</article>';
+  }).join("");
   qs("#addProductWrap").innerHTML = isAdmin()
     ? '<button class="btn btn-line btn-sm" style="width:100%" data-act="add-product">'+I.plus+' Přidat další produkt</button>' : "";
 }
@@ -1356,7 +1369,9 @@ function openSecret(){
       db.collection("users").doc(state.me.uid).update({ roleCode: FV().delete() }).catch(()=>{});
       state.me.role = role;
       renderChrome();
+      renderProducts();
       startListeners();
+      await seedProducts();
       Sheet.close();
       toast(role === "owner" ? "Teď jsi majitel." : "Teď jsi developer.");
     }catch(e){ err(authErr(e)); }
@@ -1470,8 +1485,9 @@ function openOrder(prod){
         createdAt: FV().serverTimestamp()
       };
       const ref = await db.collection("orders").add(orderData);
-      if(prod.stock != null)
-        await db.collection("products").doc(prod.id).update({ stock: FV().increment(-qty) });
+      if(!prod._local && prod.stock != null){
+        db.collection("products").doc(prod.id).update({ stock: FV().increment(-qty) }).catch(()=>{});
+      }
       if(pay === "online"){ openPayQR({ id:ref.id, ...orderData }); }
       else {
         Sheet.close();
@@ -1585,9 +1601,9 @@ function openEditProduct(prod){
     if(!(price >= 0)) return err("Zadej platnou cenu.");
     if(!(stock >= 0)) return err("Zadej platný počet na skladě.");
     try{
-      await db.collection("products").doc(prod.id).update({
+      await db.collection("products").doc(prod.id).set({
         name, desc: p.querySelector("#prDesc").value.trim(), price, stock
-      });
+      }, { merge:true });
       Sheet.close(); toast("Produkt upraven.");
     }catch(e){ err(authErr(e)); }
   };
@@ -1634,7 +1650,7 @@ qs("#adminFilters").addEventListener("click", e => {
 });
 qs("#productList").addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if(!b) return;
-  const prod = state.products.find(x => x.id === b.dataset.id);
+  const prod = getVisibleProducts().find(x => x.id === b.dataset.id);
   if(b.dataset.act === "order" && prod) openOrder(prod);
   if(b.dataset.act === "edit" && prod) openEditProduct(prod);
 });
